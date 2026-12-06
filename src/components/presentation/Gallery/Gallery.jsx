@@ -35,8 +35,7 @@ const categoryLabels = Object.fromEntries(
 );
 
 const Gallery = () => {
-  // Inicialmente ninguna categoría seleccionada (no se muestra nada por defecto)
-  const [activeCategory, setActiveCategory] = useState(null);
+  const [activeCategory, setActiveCategory] = useState("all");
   const [selectedImage, setSelectedImage] = useState(null);
   const dialogRef = useRef(null);
   const pressedBackdrop = useRef(false);
