@@ -223,10 +223,27 @@
 }
 
 .card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.45rem 1.5rem;
   border-top: 1px solid rgba(V.$color-primary, 0.14);
   padding-top: V.$space-m;
   color: V.$color-text-soft;
   font-size: V.$font-size-sm;
+}
+
+.card__credit a {
+  color: V.$color-text;
+
+  &:is(:hover, :focus-visible) {
+    color: V.$color-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid V.$color-primary;
+    outline-offset: 3px;
+  }
 }
 
 @keyframes card-enter {
