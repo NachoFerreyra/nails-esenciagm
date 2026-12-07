@@ -2,7 +2,48 @@ import imageCompression from "browser-image-compression";
 import { PORTFOLIO_BUCKET } from "./portfolio";
 import { supabase } from "./supabase";
 
-export const acceptedFormats = "image/jpeg,image/png,image/webp";
+const inputTypes = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  avif: "image/avif",
+};
+export const acceptedFormats = [
+  ...new Set(Object.values(inputTypes)),
+  ...Object.keys(inputTypes).map((extension) => `.${extension}`),
+].join(",");
+export const maxOriginalPhotoMB = 40;
+const maxStoredPhotoBytes = 1.5 * 1024 * 1024;
+
+async function preparePhoto(file) {
+  const type = file.type || inputTypes[file.name.split(".").at(-1).toLowerCase()];
+  if (!Object.values(inputTypes).includes(type)) {
+    throw new Error("Elegí una imagen JPG, PNG, WebP o AVIF.");
+  }
+  if (file.size > maxOriginalPhotoMB * 1024 * 1024) {
+    throw new Error(`La foto supera los ${maxOriginalPhotoMB} MB.`);
+  }
+  const source = file.type ? file : new File([file], file.name, {
+    type, lastModified: file.lastModified,
+  });
+
+  // Some browsers decode WebP but return PNG when asked to encode it.
+  for (const [fileType, extension] of [["image/webp", "webp"], ["image/jpeg", "jpg"]]) {
+    const optimized = await imageCompression(source, {
+      maxSizeMB: 0.75,
+      maxWidthOrHeight: 1280,
+      useWebWorker: false,
+      fileType,
+      initialQuality: 0.82,
+    }).catch(() => null);
+    if (optimized?.type === fileType && optimized.size > 0 && optimized.size <= maxStoredPhotoBytes) {
+      return { optimized, extension };
+    }
+  }
+
+  throw new Error("No pudimos procesar la foto. Probá exportarla como JPG y volver a subirla.");
+}
 
 export async function isPortfolioAdmin(userId, signal) {
   const query = supabase.from("nails_admin_users").select("user_id").eq("user_id", userId);
@@ -41,33 +82,11 @@ export async function reorderPhotos(categoryId, previousOrder, newOrder) {
 }
 
 export async function uploadPhoto(categoryId, file) {
-  if (!acceptedFormats.split(",").includes(file.type)) {
-    throw new Error("Elegí una imagen JPG, PNG o WebP.");
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error("La foto supera los 20 MB.");
-  }
-
-  let optimized;
-  try {
-    optimized = await imageCompression(file, {
-      maxSizeMB: 0.22,
-      maxWidthOrHeight: 1280,
-      useWebWorker: false,
-      fileType: "image/webp",
-      initialQuality: 0.82,
-    });
-  } catch {
-    throw new Error("No pudimos abrir esta foto.");
-  }
-  if (optimized.type !== "image/webp" || optimized.size > 256 * 1024) {
-    throw new Error("No pudimos preparar la foto. Probá con una imagen más liviana.");
-  }
-
-  const path = `uploads/${crypto.randomUUID()}.webp`;
+  const { optimized, extension } = await preparePhoto(file);
+  const path = `uploads/${crypto.randomUUID()}.${extension}`;
   const bucket = supabase.storage.from(PORTFOLIO_BUCKET);
   const { error: uploadError } = await bucket.upload(path, optimized, {
-    contentType: "image/webp",
+    contentType: optimized.type,
     cacheControl: "3600",
   });
   if (uploadError) {

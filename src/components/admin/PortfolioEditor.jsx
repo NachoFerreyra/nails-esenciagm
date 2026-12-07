@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getPortfolio } from "@/services/portfolio";
 import {
   acceptedFormats,
+  maxOriginalPhotoMB,
   deleteCategory,
   removePhotoFiles,
   reorderPhotos,
@@ -284,7 +285,7 @@ export default function PortfolioEditor({ signOut, signOutError }) {
                   <label htmlFor="photos">Elegir fotos</label>
                   <input id="photos" name="photos" type="file" accept={acceptedFormats}
                     multiple required aria-describedby="formats" disabled={Boolean(busy) || loadError} />
-                  <small id="formats">JPG, PNG o WebP, hasta 20 MB por archivo.</small>
+                  <small id="formats">JPG, PNG, WebP o AVIF, hasta {maxOriginalPhotoMB} MB por archivo.</small>
                   <button type="submit" disabled={Boolean(busy) || loadError}>Publicar fotos</button>
                 </form>
                 {photos.length === 0 && <p>Todavía no hay fotos en esta categoría.</p>}
