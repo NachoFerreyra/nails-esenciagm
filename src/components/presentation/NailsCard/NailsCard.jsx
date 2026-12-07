@@ -73,6 +73,7 @@ const NailsCard = () => {
           <img
             src={studioLogo}
             alt="Logo Nails EsenciaGM"
+            fetchPriority="high"
             className={styles["card__logo"]}
           />
         </div>
@@ -130,7 +131,13 @@ const NailsCard = () => {
         <Gallery />
 
         <footer className={styles["card__footer"]}>
-          Por qué toda ocasión merece unas uñas hermosas.
+          <span>Por qué toda ocasión merece unas uñas hermosas.</span>
+          <span className={styles["card__credit"]}>
+            Desarrollado por{" "}
+            <a href="https://github.com/NachoFerreyra" target="_blank" rel="noopener noreferrer">
+              Ignacio Ferreyra
+            </a>
+          </span>
         </footer>
       </div>
     </section>

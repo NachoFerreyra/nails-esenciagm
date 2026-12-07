@@ -1,59 +1,29 @@
-import { useState, useMemo, useLayoutEffect, useRef } from "react";
-import { studioCategories } from "@/data/studioInfo";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { getPortfolio } from "@/services/portfolio";
 import styles from "./Gallery.module.scss";
 
-// Detección y carga automática de imágenes en src/assets/gallery/
-const galleryModules = import.meta.glob(
-  "/src/assets/gallery/**/*.{jpg,jpeg,png,webp,avif,JPG,JPEG,PNG,WEBP,AVIF}",
-  { eager: true, import: "default" }
-);
-
-// Mapeo estático de las imágenes detectadas a objetos con categoría y ruta
-const ALL_GALLERY_IMAGES = Object.entries(galleryModules).map(([filePath, src]) => {
-  // Extrae la categoría desde la carpeta contenedora: /src/assets/gallery/<categoria>/<archivo>
-  const match = filePath.match(/\/gallery\/([^/]+)\//);
-  let category = match ? match[1].toLowerCase().replace(/\s+/g, "-") : "otros";
-
-  // Normalizaciones para robustez ante variantes de nombres
-  if (category === "semi") category = "semipermanente";
-  if (category === "softgel") category = "soft-gel";
-  if (category === "kapping") category = "kapping-gel";
-
-  const filename = filePath.split("/").pop() || "";
-
-  return {
-    id: filePath,
-    src,
-    category,
-    filename,
-  };
-});
-
-// Mapa rápido id -> label para atributos alt accesibles
-const categoryLabels = Object.fromEntries(
-  studioCategories.map((c) => [c.id, c.label])
-);
+const loadPortfolio = import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  ? getPortfolio
+  : async () => (await import("@/data/bundledGallery")).bundledGallery;
 
 const Gallery = () => {
   const [activeCategory, setActiveCategory] = useState("all");
   const [selectedImage, setSelectedImage] = useState(null);
+  const [portfolio, setPortfolio] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const dialogRef = useRef(null);
   const pressedBackdrop = useRef(false);
 
-  // Manejo de clic en categoría: si ya está activa, se deselecciona (toggle)
-  const handleCategoryClick = (categoryId) => {
-    setActiveCategory((prev) => (prev === categoryId ? null : categoryId));
-  };
-
-  const filteredImages = useMemo(() => {
-    if (!activeCategory) {
-      return [];
-    }
-    if (activeCategory === "all") {
-      return ALL_GALLERY_IMAGES;
-    }
-    return ALL_GALLERY_IMAGES.filter((img) => img.category === activeCategory);
-  }, [activeCategory]);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPortfolio(controller.signal).then((data) => {
+      if (!controller.signal.aborted) setPortfolio(data);
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError(true);
+    });
+    return () => controller.abort();
+  }, [attempt]);
 
   useLayoutEffect(() => {
     if (!selectedImage) return undefined;
@@ -62,71 +32,79 @@ const Gallery = () => {
     return () => dialog.close();
   }, [selectedImage]);
 
-  const handleCloseModal = () => {
+  const closePreview = () => {
     dialogRef.current?.close();
     setSelectedImage(null);
   };
 
+  if (!portfolio) {
+    return (
+      <section className={styles.gallery} aria-label="Galería de trabajos">
+        <p role="status">{loadError ? "No se pudo cargar la galería." : "Cargando galería…"}</p>
+        {loadError && (
+          <button
+            className={styles["gallery__filter-btn"]}
+            type="button"
+            onClick={() => {
+              setLoadError(false);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Reintentar
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  const categories = [{ id: "all", name: "Todos" }, ...portfolio.categories];
+  const categoryLabels = Object.fromEntries(categories.map(({ id, name }) => [id, name]));
+  const images = activeCategory === "all"
+    ? portfolio.photos
+    : portfolio.photos.filter((image) => image.categoryId === activeCategory);
+
   return (
     <section className={styles.gallery} aria-label="Galería de trabajos">
-      {/* Barra de filtros / pills */}
       <div
         className={styles["gallery__filters"]}
-        role="toolbar"
+        role="group"
         aria-label="Filtrar trabajos por servicio"
       >
-        {studioCategories.map((category) => {
-          const isActive = activeCategory === category.id;
-          return (
-            <button
-              key={category.id}
-              type="button"
-              className={`${styles["gallery__filter-btn"]} ${
-                isActive ? styles["gallery__filter-btn--active"] : ""
-              }`}
-              aria-pressed={isActive}
-              onClick={() => handleCategoryClick(category.id)}
-            >
-              {category.label}
-            </button>
-          );
-        })}
+        {categories.map(({ id, name }) => (
+          <button
+            key={id}
+            type="button"
+            className={styles["gallery__filter-btn"]}
+            aria-pressed={activeCategory === id}
+            onClick={() => setActiveCategory((current) => current === id ? null : id)}
+          >
+            {name}
+          </button>
+        ))}
       </div>
 
-      {/* Grilla de imágenes si hay categoría activa */}
       {activeCategory && (
-        <div
-          key={activeCategory}
-          className={styles["gallery__grid"]}
-          role="region"
-          aria-live="polite"
-        >
-          {filteredImages.map((image, index) => {
-            const serviceLabel = categoryLabels[image.category] || "Manicura";
+        <div key={activeCategory} className={styles["gallery__grid"]} aria-live="polite">
+          {images.length === 0 && <p>No hay fotos en esta categoría todavía.</p>}
+          {images.map((image, index) => {
+            const service = categoryLabels[image.categoryId] || "Manicura";
+            const description = `Diseño de ${service} - Trabajo ${index + 1}`;
             return (
-              <figure
+              <button
+                type="button"
                 key={image.id}
                 className={styles["gallery__item"]}
-                onClick={() => {
-                  setSelectedImage(image);
-                }}
-                tabIndex={0}
-                role="button"
-                aria-label={`Ver imagen completa de ${serviceLabel} - Trabajo ${index + 1}`}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedImage(image);
-                  }
-                }}
+                onClick={() => setSelectedImage({ ...image, description })}
+                aria-label={`Ampliar ${description}`}
               >
                 <img
                   src={image.src}
-                  alt={`Diseño de ${serviceLabel} - Trabajo ${index + 1}`}
+                  alt={description}
                   loading="lazy"
+                  decoding="async"
                   className={styles["gallery__image"]}
                 />
-              </figure>
+              </button>
             );
           })}
         </div>
@@ -139,43 +117,32 @@ const Gallery = () => {
           aria-label="Vista previa ampliada de imagen"
           onCancel={(event) => {
             event.preventDefault();
-            handleCloseModal();
+            closePreview();
           }}
           onPointerDown={(event) => {
             pressedBackdrop.current = event.target === event.currentTarget;
           }}
           onClick={(event) => {
-            if (pressedBackdrop.current && event.target === event.currentTarget) handleCloseModal();
+            if (pressedBackdrop.current && event.target === event.currentTarget) closePreview();
           }}
         >
           <button
             type="button"
             className={styles["gallery__modal-close"]}
-            onClick={handleCloseModal}
+            onClick={closePreview}
             aria-label="Cerrar vista previa"
           >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
 
-          <div
-            className={styles["gallery__modal-container"]}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className={styles["gallery__modal-container"]}>
             <img
               src={selectedImage.src}
-              alt="Vista previa completa de diseño de uñas"
+              alt={selectedImage.description}
               className={styles["gallery__modal-image"]}
             />
           </div>
